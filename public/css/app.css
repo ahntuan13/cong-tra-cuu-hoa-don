@@ -192,3 +192,7 @@ button.org-item{cursor:pointer}
 button.org-item:hover{border-color:var(--ink)}
 .org-item .sub{display:block}
 .login-card h3.sec{margin-top:14px}
+
+.drop.big{padding:28px 20px;min-height:120px;justify-content:center;text-align:center}
+.drop.big .txt{flex:0 1 auto}
+.drop.big .txt b{font-size:16px}

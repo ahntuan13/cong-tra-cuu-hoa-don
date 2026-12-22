@@ -634,29 +634,38 @@ async function doMerge(){const st=$('#m-st');const t=ftype(mergeFiles[0]);st.tex
   catch(e){st.textContent='Không gộp được: '+(e.message||e);}}
 
 /* ----- Ảnh/PDF → Excel (AI) ----- */
-let ocr={files:[],imgs:[],res:null,st:'',pages:0};
-VIEWS.ocr=()=>{const r=ocr.res;
-  return head('Chuyển ảnh/PDF sang Excel','PDF hóa đơn điện tử có chữ: đọc ngay trên máy, đủ từng dòng hàng, không tốn lượt AI. Ảnh chụp hoặc PDF scan: AI đọc. Nếu là hóa đơn, có thể thêm thẳng vào danh sách hóa đơn.')+
-  `<div class="callout info" style="margin-bottom:12px">Ảnh được gửi lên Cloud Function của bạn, server gọi Claude API để đọc. Cần cấu hình Firebase và khóa API (xem README). Mỗi lần đọc tối đa 4 trang.</div>
-  <label class="drop" for="ofile"><div class="txt"><b>Chọn ảnh hoặc PDF</b><span>JPG, PNG, WebP hoặc PDF (scan hay có chữ đều được)</span></div><input type="file" id="ofile" multiple accept="image/*,.pdf" hidden><span class="btn primary">Chọn file</span></label>
-  ${ocr.local?`<div class="callout ok" style="margin-bottom:12px">${esc(ocr.st)}</div>`:''}
-  ${ocr.imgs.length?`<div class="card"><div class="thumbs">${ocr.imgs.map(u=>`<img src="${u}" alt="Trang cần đọc">`).join('')}</div>${ocr.pages>4?`<div class="sub">PDF có ${ocr.pages} trang, bản demo đọc 4 trang đầu.</div>`:''}
-   <div class="toolbar" style="margin-top:10px"><button class="btn primary" data-act="ocrGo">Đọc bằng AI</button><span class="sub">${esc(ocr.st)}</span></div></div>`:''}
-  ${r?.bang?`<div class="card" style="margin-top:14px"><div class="toolbar"><h3 style="margin:0;flex:1">${r.loai==='hoa_don'?'Hóa đơn: '+esc(r.hoaDon?.tenBan||'')+' · '+esc(r.hoaDon?.kyhieu||'')+'-'+esc(r.hoaDon?.so||''):'Bảng dữ liệu'}</h3>
-    ${r.hoaDon?`<button class="btn" data-act="ocrAdd">Thêm vào danh sách hóa đơn</button>`:''}<button class="btn primary" data-act="ocrXlsx">Tải Excel</button></div>
-    <div class="scroll"><table><thead><tr>${(r.bang.cot||[]).map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(r.bang.dong||[]).map(row=>`<tr>${row.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+let ocr={list:[],imgs:[],res:null,st:'',busy:false};
+const isPdf=f=>f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf');
+const okTotal=r=>!r.printedTotal||Math.abs(r.sum-r.printedTotal)<=2;
+VIEWS.ocr=()=>{const r=ocr.res,L=ocr.list;
+  return head('Chuyển ảnh/PDF sang Excel','Thả file vào là tự tải Excel về. PDF hóa đơn có chữ đọc ngay trên máy (không tốn AI); ảnh chụp hoặc PDF scan do AI đọc.')+
+  `<label class="drop big" id="odrop" for="ofile"><div class="txt"><b>${ocr.busy?'Đang đọc…':'Thả PDF hoặc ảnh vào đây'}</b><span>Chọn được nhiều PDF cùng lúc: gom vào một file Excel</span></div><input type="file" id="ofile" multiple accept="image/*,.pdf" hidden><span class="btn primary">Chọn file</span></label>
+  ${ocr.st?`<div class="callout ${ocr.err?'bad':ocr.busy?'info':'ok'}" style="margin-bottom:12px">${esc(ocr.st)}</div>`:''}
+  ${!ocr.busy&&(L.length||r)?`<div class="toolbar"><button class="btn primary" data-act="ocrXlsx">Tải lại Excel</button>${L.length?`<button class="btn" data-act="ocrAdd">Thêm ${L.length>1?L.length+' hóa đơn':''} vào danh sách hóa đơn</button>`:r?.hoaDon?'<button class="btn" data-act="ocrAdd">Thêm vào danh sách hóa đơn</button>':''}</div>`:''}
+  ${L.length>1?`<div class="panel"><div class="scroll"><table><thead><tr><th>File</th><th>Hóa đơn</th><th>Người bán</th><th class="num">Dòng</th><th class="num">Tổng cộng</th><th>Đối chiếu</th></tr></thead><tbody>
+    ${L.map(({name,r})=>`<tr><td class="sub">${esc(name)}</td><td class="mono">${esc(r.kyhieu)}-${esc(r.so)}<div class="sub">${dmy(r.ngay)}</div></td><td>${esc(r.ten)}</td><td class="num">${r.lines.length}</td><td class="num">${fmt(r.sum)}</td><td>${okTotal(r)?'<span class="pill ok">Khớp</span>':`<span class="pill bad">Lệch ${fmt(r.sum-r.printedTotal)}</span>`}</td></tr>`).join('')}</tbody></table></div></div>`
+  :r?.bang?`<div class="card"><h3>${r.loai==='hoa_don'?esc(r.hoaDon?.tenBan||'')+' · '+esc(r.hoaDon?.kyhieu||'')+'-'+esc(r.hoaDon?.so||''):'Bảng dữ liệu'}</h3>
+    <div class="scroll" style="margin-top:8px"><table><thead><tr>${(r.bang.cot||[]).map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(r.bang.dong||[]).map(row=>`<tr>${row.map(c=>typeof c==='number'?`<td class="num">${fmt(c)}</td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${r.hoaDon?`<div class="mono" style="text-align:right;margin-top:8px">Trước thuế ${fmt(r.hoaDon.tienTruocThue)} · Thuế ${fmt(r.hoaDon.tienThue)} · <b>Tổng ${fmt(r.hoaDon.tongCong)}</b></div>`:''}</div>`:''}`;};
-async function ocrLoad(files){ocr={files,imgs:[],res:null,st:'',pages:0};const blobs=[];
-  const f0=files[0],isPdf=f=>f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf');
-  if(files.length===1&&isPdf(f0)){const r=await readPdfInvoice(f0).catch(()=>null);
-    if(r&&r.lines.length){ocr.res=pdfToOcrRes(r);ocr.local=true;
-      ocr.st=`Đọc trực tiếp từ lớp chữ của PDF (${r.pages} trang, ${r.lines.length} dòng), không dùng AI`+(r.printedTotal?(Math.abs(r.sum-r.printedTotal)<=2?' · tổng khớp hóa đơn':` · tổng ${fmt(r.sum)} khác tổng in ${fmt(r.printedTotal)}`):'');
-      render();return;}}
-  ocr.local=false;
-  for(const f of files){if(f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf')){const {images,pages}=await pdfToImages(f,4-blobs.length);ocr.pages=Math.max(ocr.pages,pages);blobs.push(...images);}else blobs.push(f);if(blobs.length>=4)break;}
-  ocr.blobs=blobs.slice(0,4);ocr.imgs=ocr.blobs.map(b=>URL.createObjectURL(b));render();}
-async function ocrGo(){ocr.st='Đang đọc… thường mất 10–60 giây';render();
-  try{ocr.res=await aiRead(ocr.blobs);if(!ocr.res?.bang)throw {code:'invalid_json'};ocr.st='Đã đọc xong';}catch(e){ocr.st=aiErrMsg(e?.code);}render();}
+AFTER.ocr=()=>{const d=$('#odrop');['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');}));['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over');}));d.addEventListener('drop',e=>{const f=[...e.dataTransfer.files];if(f.length)ocrLoad(f).catch(err=>{ocr.busy=false;ocr.err=true;ocr.st='Không mở được file: '+err.message;render();});});};
+/* Thả file → đọc → tự tải Excel. PDF có chữ đọc tại chỗ; ảnh/scan gửi AI */
+async function ocrLoad(files){
+  ocr={list:[],imgs:[],res:null,st:'Đang đọc '+files.length+' file…',busy:true,err:false};render();
+  const rest=files.filter(f=>!isPdf(f));
+  for(const f of files.filter(isPdf)){const r=await readPdfInvoice(f).catch(()=>null);if(r&&r.lines.length)ocr.list.push({name:f.name,r});else rest.push(f);}
+  if(ocr.list.length){
+    if(ocr.list.length===1)ocr.res=pdfToOcrRes(ocr.list[0].r);
+    const bad=ocr.list.filter(x=>!okTotal(x.r)).length,lines=ocr.list.reduce((t,x)=>t+x.r.lines.length,0);
+    ocr.busy=false;ocr.err=!!bad;
+    ocr.st=`Đã chuyển ${ocr.list.length} hóa đơn (${lines} dòng hàng) sang Excel, không dùng AI.`+(bad?` ${bad} hóa đơn có tổng lệch số in trên hóa đơn – kiểm tra lại.`:' Tổng khớp số in trên hóa đơn.')+
+      (rest.length?` ${rest.length} file là ảnh hoặc PDF scan: thả riêng các file đó để AI đọc.`:'');
+    render();ACT.ocrXlsx();return;}
+  // Ảnh / PDF scan → AI (tối đa 4 trang)
+  const blobs=[];
+  for(const f of rest){if(isPdf(f))blobs.push(...(await pdfToImages(f,4-blobs.length)).images);else blobs.push(f);if(blobs.length>=4)break;}
+  ocr.blobs=blobs.slice(0,4);ocr.st='AI đang đọc ảnh… thường mất 10–60 giây';render();
+  try{ocr.res=await aiRead(ocr.blobs);if(!ocr.res?.bang)throw {code:'invalid_json'};ocr.busy=false;ocr.st='AI đã đọc xong và tải Excel về. Đối chiếu với ảnh gốc trước khi dùng.';render();ACT.ocrXlsx();}
+  catch(e){ocr.busy=false;ocr.err=true;ocr.st=aiErrMsg(e?.code);render();}}
 
 /* Kết quả đọc PDF → cùng dạng với kết quả AI, để dùng chung bảng, Excel và "Thêm vào danh sách" */
 function pdfToOcrRes(r){
@@ -807,13 +816,23 @@ const ACT={
  copyPrev(){const t=$('#preview').textContent;navigator.clipboard?.writeText(t).then(()=>toast('Đã sao chép')).catch(()=>{const r=document.createRange();r.selectNodeContents($('#preview'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Đã chọn sẵn nội dung, nhấn Ctrl+C');});},
  tkXlsx(){const d=tkData();saveFile(`to_khai_mua_vao_${tkp.val}.xlsx`,xlsxBytes([{name:'To khai 01GTGT',aoa:[['Chỉ tiêu','Nội dung','Giá trị'],['[23]','Giá trị HHDV mua vào',d.v23],['[24]','Thuế GTGT của HHDV mua vào',d.v24],['[25]','Tổng thuế GTGT được khấu trừ kỳ này',d.v25],[],['Hóa đơn bị loại khỏi [25]'],...d.ex.map(i=>[i.kyhieu+'-'+i.so,i.ten,i.thue,dedErr(i).join(', ')])],cols:[10,40,16,30]},{name:'Phu luc giam thue',aoa:[['Mục I. Hàng hóa, dịch vụ mua vào thuế suất 8%'],['STT','Tên hàng hóa, dịch vụ','Giá trị chưa thuế','Thuế GTGT'],...d.pl.map(([n,o],k)=>[k+1,n,o.v,o.t])],cols:[6,45,18,14]},{name:'Bang ke',aoa:bkSheets(d.list)[0].aoa}]));},
  doMerge, mClear(){mergeFiles=[];render();},
- ocrGo, ocrXlsx(){const r=ocr.res,h=r.hoaDon;const sheets=[{name:'Du lieu',aoa:[r.bang.cot||[],...(r.bang.dong||[])],cols:[6,48,8,10,13,16,9,14,16]}];
+ ocrXlsx(){if(ocr.list.length>1){const L=ocr.list;
+     const th=[['File','Ký hiệu','Số','Ngày','Người bán','MST người bán','Người mua','MST người mua','Số dòng','Trước thuế','Tiền thuế','Tổng cộng','Tổng in trên hóa đơn','Chênh lệch'],
+       ...L.map(({name,r})=>{const a=r.lines.reduce((t,l)=>t+l.tt,0),b=r.lines.reduce((t,l)=>t+l.thue,0);return [name,r.khms+r.kyhieu,r.so,dmy(r.ngay),r.ten,r.mst,r.nmTen,r.nmMst,r.lines.length,a,b,a+b,r.printedTotal||'',r.printedTotal?a+b-r.printedTotal:''];})];
+     const ct=[['Ký hiệu','Số','Ngày','Người bán','STT','Tên hàng hóa, dịch vụ','ĐVT','Số lượng','Đơn giá','Thành tiền trước thuế','Thuế suất','Tiền thuế GTGT','Thành tiền có thuế'],
+       ...L.flatMap(({r})=>r.lines.map(l=>[r.khms+r.kyhieu,r.so,dmy(r.ngay),r.ten,l.stt,l.ten,l.dvt,l.sl,l.dg,l.tt,l.ts+'%',l.thue,l.tt+l.thue]))];
+     saveFile(`hoa_don_${L.length}_file.xlsx`,xlsxBytes([{name:'Tong hop',aoa:th,cols:[24,10,9,11,38,13,38,13,7,15,13,15,15,11]},{name:'Chi tiet',aoa:ct,cols:[10,9,11,30,5,48,8,10,13,16,9,14,16]}]));return;}
+   const r=ocr.res,h=r.hoaDon;const sheets=[{name:'Du lieu',aoa:[r.bang.cot||[],...(r.bang.dong||[])],cols:[6,48,8,10,13,16,9,14,16]}];
    if(h){const rates=[...new Set((h.dong||[]).map(l=>l.ts))].sort((a,b)=>a-b);
      sheets.unshift({name:'Hoa don',cols:[26,60],aoa:[['Ký hiệu',(h.khms||'')+(h.kyhieu||'')],['Số',h.so],['Ngày',dmy(h.ngay)],['Mã của cơ quan thuế',h.mccqt||''],['Người bán',h.tenBan],['MST người bán',h.mstBan],['Người mua',h.tenMua||''],['MST người mua',h.mstMua||''],['Địa chỉ người mua',h.dchiMua||''],['Hình thức thanh toán',h.httt],[],
        ['Thuế suất','Trước thuế','Tiền thuế','Thanh toán'],...rates.map(ts=>{const ls=h.dong.filter(l=>l.ts===ts);const a=ls.reduce((t,l)=>t+l.tt,0),b=ls.reduce((t,l)=>t+Math.round(l.tt*l.ts/100),0);return [ts+'%',a,b,a+b];}),
        ['Cộng',h.tienTruocThue,h.tienThue,h.tienTruocThue+h.tienThue],['Tổng in trên hóa đơn','','',h.tongCong]]});}
    saveFile(h?`HD_${h.kyhieu||''}_${h.so||''}.xlsx`:'ket_qua_doc_anh.xlsx',xlsxBytes(sheets));},
- ocrAdd(){if(!quotaOk())return;const d=invFromAi(ocr.res.hoaDon,'AI');const inv=mk({...d,source:ocr.local?'PDF':'AI',status:'kiemtra',loai:d.mst&&d.mst===S.curAcct?'ban':'mua',note:ocr.local?'Đọc từ PDF có chữ – đối chiếu trước khi duyệt':'Đọc bằng AI từ ảnh – đối chiếu trước khi duyệt'});if(inv.mst&&inv.so&&S.invoices.some(x=>keyOf(x)===keyOf(inv))){toast('Hóa đơn này đã có trong danh sách');return;}autoMap(inv);S.invoices.unshift(inv);renderNav();persist();toast('Đã thêm vào danh sách hóa đơn');},
+ ocrAdd(){if(ocr.list.length>1){if(!quotaOk(ocr.list.length))return;let n=0,dup=0;
+     for(const {r} of ocr.list){const d=invFromAi(pdfToOcrRes(r).hoaDon,'PDF');const inv=mk({...d,source:'PDF',status:'kiemtra',...(r.prov?{prov:r.prov}:{}),loai:d.mst&&d.mst===S.curAcct?'ban':'mua',note:'Đọc từ PDF có chữ – đối chiếu trước khi duyệt'});
+       if(inv.mst&&inv.so&&S.invoices.some(x=>keyOf(x)===keyOf(inv))){dup++;continue;}autoMap(inv);S.invoices.unshift(inv);n++;}
+     renderNav();persist();toast(`Đã thêm ${n} hóa đơn`+(dup?` · bỏ qua ${dup} hóa đơn trùng`:''));return;}
+   if(!quotaOk())return;const d=invFromAi(ocr.res.hoaDon,'AI');const inv=mk({...d,source:ocr.list.length?'PDF':'AI',status:'kiemtra',loai:d.mst&&d.mst===S.curAcct?'ban':'mua',note:ocr.list.length?'Đọc từ PDF có chữ – đối chiếu trước khi duyệt':'Đọc bằng AI từ ảnh – đối chiếu trước khi duyệt'});if(inv.mst&&inv.so&&S.invoices.some(x=>keyOf(x)===keyOf(inv))){toast('Hóa đơn này đã có trong danh sách');return;}autoMap(inv);S.invoices.unshift(inv);renderNav();persist();toast('Đã thêm vào danh sách hóa đơn');},
  docFill(){docState.tsv=tplData(docState.tpl).map(r=>r.join('\t')).join('\n');render();},
  async docx(){const docs=fillDocs();if(docs.length)saveFile(`${TPLS[docState.tpl].name.replace(/\s+/g,'_')}_${docs.length}_ban.docx`,await docxBytes(docs));},
  payXlsx(){const rows=S.emps.map(e=>({e,c:calcPay(e)}));saveFile('bang_luong_thang_10_2026.xlsx',xlsxBytes([{name:'Bang luong T10',aoa:[['Mã','Họ tên','Bộ phận','Lương CB','Phụ cấp','Ngày công','Giờ OT','NPT','Lương theo công','Tiền OT','OT miễn thuế','Tổng thu nhập','BH NLĐ','TN tính thuế','Thuế TNCN','Thực lĩnh'],...rows.map(({e,c})=>[e.ma,e.ten,e.bp,e.lcb,e.pc,e.cong,e.ot,e.npt,c.theoCong,c.otTien,c.otMien,c.gross,c.bh,c.tntt,c.tax,c.net])],cols:[8,20,14,12,10,9,8,6,14,12,12,14,12,14,12,14]}]));},
