@@ -28,6 +28,8 @@ jobs:
       - name: Cài thư viện test
         working-directory: tests
         run: npm ci --no-audit --no-fund
+      - name: Chạy test bộ đọc PDF hóa đơn
+        run: node --test tests/pdf-invoice.test.mjs
       - name: Chạy test quy tắc bảo mật
         run: |
           set -o pipefail
