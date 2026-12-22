@@ -18,10 +18,11 @@ test('Tách dòng hàng: tên xuống dòng, đơn vị, thuế suất', () => {
     '      phủ nhôm',
     ' 3    Phí vận chuyển nội thành   Chuyến   1   300.000   300.000   KCT   300.000',
     'Tổng tiền thanh toán (Total of payment):        8.740.480',
+    '   (Khởi tạo từ Phần mềm M-INVOICE - Công ty TNHH Hóa đơn điện tử M-invoice)',
   ]);
   assert.equal(r.kyhieu, 'C26TAA'); assert.equal(r.khms, '1'); assert.equal(r.so, '123'); assert.equal(r.ngay, '2026-11-05');
   assert.equal(r.mst, '0312345678'); assert.equal(r.nmMst, '0300000000'); assert.equal(r.ten, 'CÔNG TY TNHH A'); assert.equal(r.nmTen, 'CÔNG TY TNHH B');
-  assert.equal(r.httt, 'CK'); assert.equal(r.printedTotal, 8740480);
+  assert.equal(r.httt, 'CK'); assert.equal(r.printedTotal, 8740480); assert.equal(r.prov, 'M-INVOICE');
   assert.equal(r.lines.length, 3);
   assert.deepEqual([r.lines[0].ten, r.lines[0].dvt, r.lines[0].sl, r.lines[0].ts], ['Ống đồng phi 9,52', 'Mét', 50, 10]);
   assert.equal(r.lines[1].ten, 'Bảo ôn cách nhiệt phi 10 dày 19mm phủ nhôm'); assert.equal(r.lines[1].ts, 8);

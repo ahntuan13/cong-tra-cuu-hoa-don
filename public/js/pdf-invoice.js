@@ -100,7 +100,7 @@
       httt: ht.includes('CK') || ht.includes('CHUYỂN') ? 'CK' : ht ? 'TM' : 'CK',
       lines: [...rows.values()].sort((a, b) => a.stt - b.stt),
       printedTotal: totals.length ? Math.max(...totals) : 0,
-      prov: pick(/Kh[ởo]i t[ạa]o t[ừu]\s+(?:Ph[ầa]n m[ềe]m\s+)?([^\n(]+?)\s*(?:-|\(|$)/im),
+      prov: pick(/Kh[ởo]i t[ạa]o t[ừu]\s+(?:Ph[ầa]n m[ềe]m\s+)?([^\n(]+?)\s+(?:-\s|\(|$)/im),
     };
   }
 
