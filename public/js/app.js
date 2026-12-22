@@ -667,6 +667,10 @@ async function ocrLoad(files){
   try{ocr.res=await aiRead(ocr.blobs);if(!ocr.res?.bang)throw {code:'invalid_json'};ocr.busy=false;ocr.st='AI đã đọc xong và tải Excel về. Đối chiếu với ảnh gốc trước khi dùng.';render();ACT.ocrXlsx();}
   catch(e){ocr.busy=false;ocr.err=true;ocr.st=aiErrMsg(e?.code);render();}}
 
+/* Kết quả AI (ảnh) → cùng dạng kết quả đọc PDF, để xuất Excel theo một mẫu */
+function aiToR(h){const lines=(h.dong||[]).map((l,k)=>{const sl=+l.sl||0,dg=+l.dg||0,ts=+l.ts||0,tt=+l.tt||sl*dg;return {stt:k+1,ten:String(l.ten||''),dvt:String(l.dvt||''),sl:sl||1,dg:sl?dg:tt,tt,ts,thue:Math.round(tt*ts/100)};});
+  return {khms:String(h.khms||''),kyhieu:String(h.kyhieu||''),so:String(h.so||''),ngay:String(h.ngay||'').slice(0,10),mccqt:h.mccqt||'',ten:h.tenBan||'',mst:h.mstBan||'',nmTen:h.tenMua||'',nmMst:h.mstMua||'',nmDchi:h.dchiMua||'',httt:h.httt||'',
+    lines,printedTotal:+h.tongCong||0,ratePaid:{},codes:[]};}
 /* Kết quả đọc PDF → cùng dạng với kết quả AI, để dùng chung bảng, Excel và "Thêm vào danh sách" */
 function pdfToOcrRes(r){
   return {loai:'hoa_don',
@@ -816,18 +820,14 @@ const ACT={
  copyPrev(){const t=$('#preview').textContent;navigator.clipboard?.writeText(t).then(()=>toast('Đã sao chép')).catch(()=>{const r=document.createRange();r.selectNodeContents($('#preview'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Đã chọn sẵn nội dung, nhấn Ctrl+C');});},
  tkXlsx(){const d=tkData();saveFile(`to_khai_mua_vao_${tkp.val}.xlsx`,xlsxBytes([{name:'To khai 01GTGT',aoa:[['Chỉ tiêu','Nội dung','Giá trị'],['[23]','Giá trị HHDV mua vào',d.v23],['[24]','Thuế GTGT của HHDV mua vào',d.v24],['[25]','Tổng thuế GTGT được khấu trừ kỳ này',d.v25],[],['Hóa đơn bị loại khỏi [25]'],...d.ex.map(i=>[i.kyhieu+'-'+i.so,i.ten,i.thue,dedErr(i).join(', ')])],cols:[10,40,16,30]},{name:'Phu luc giam thue',aoa:[['Mục I. Hàng hóa, dịch vụ mua vào thuế suất 8%'],['STT','Tên hàng hóa, dịch vụ','Giá trị chưa thuế','Thuế GTGT'],...d.pl.map(([n,o],k)=>[k+1,n,o.v,o.t])],cols:[6,45,18,14]},{name:'Bang ke',aoa:bkSheets(d.list)[0].aoa}]));},
  doMerge, mClear(){mergeFiles=[];render();},
- ocrXlsx(){if(ocr.list.length>1){const L=ocr.list;
-     const th=[['File','Ký hiệu','Số','Ngày','Người bán','MST người bán','Người mua','MST người mua','Số dòng','Trước thuế','Tiền thuế','Tổng cộng','Tổng in trên hóa đơn','Chênh lệch'],
-       ...L.map(({name,r})=>{const a=r.lines.reduce((t,l)=>t+l.tt,0),b=r.lines.reduce((t,l)=>t+l.thue,0);return [name,r.khms+r.kyhieu,r.so,dmy(r.ngay),r.ten,r.mst,r.nmTen,r.nmMst,r.lines.length,a,b,a+b,r.printedTotal||'',r.printedTotal?a+b-r.printedTotal:''];})];
-     const ct=[['Ký hiệu','Số','Ngày','Người bán','STT','Tên hàng hóa, dịch vụ','ĐVT','Số lượng','Đơn giá','Thành tiền trước thuế','Thuế suất','Tiền thuế GTGT','Thành tiền có thuế'],
-       ...L.flatMap(({r})=>r.lines.map(l=>[r.khms+r.kyhieu,r.so,dmy(r.ngay),r.ten,l.stt,l.ten,l.dvt,l.sl,l.dg,l.tt,l.ts+'%',l.thue,l.tt+l.thue]))];
-     saveFile(`hoa_don_${L.length}_file.xlsx`,xlsxBytes([{name:'Tong hop',aoa:th,cols:[24,10,9,11,38,13,38,13,7,15,13,15,15,11]},{name:'Chi tiet',aoa:ct,cols:[10,9,11,30,5,48,8,10,13,16,9,14,16]}]));return;}
-   const r=ocr.res,h=r.hoaDon;const sheets=[{name:'Du lieu',aoa:[r.bang.cot||[],...(r.bang.dong||[])],cols:[6,48,8,10,13,16,9,14,16]}];
-   if(h){const rates=[...new Set((h.dong||[]).map(l=>l.ts))].sort((a,b)=>a-b);
-     sheets.unshift({name:'Hoa don',cols:[26,60],aoa:[['Ký hiệu',(h.khms||'')+(h.kyhieu||'')],['Số',h.so],['Ngày',dmy(h.ngay)],['Mã của cơ quan thuế',h.mccqt||''],['Người bán',h.tenBan],['MST người bán',h.mstBan],['Người mua',h.tenMua||''],['MST người mua',h.mstMua||''],['Địa chỉ người mua',h.dchiMua||''],['Hình thức thanh toán',h.httt],[],
-       ['Thuế suất','Trước thuế','Tiền thuế','Thanh toán'],...rates.map(ts=>{const ls=h.dong.filter(l=>l.ts===ts);const a=ls.reduce((t,l)=>t+l.tt,0),b=ls.reduce((t,l)=>t+Math.round(l.tt*l.ts/100),0);return [ts+'%',a,b,a+b];}),
-       ['Cộng',h.tienTruocThue,h.tienThue,h.tienTruocThue+h.tienThue],['Tổng in trên hóa đơn','','',h.tongCong]]});}
-   saveFile(h?`HD_${h.kyhieu||''}_${h.so||''}.xlsx`:'ket_qua_doc_anh.xlsx',xlsxBytes(sheets));},
+ async ocrXlsx(){
+   // Mọi kết quả (PDF có chữ hoặc AI đọc ảnh) xuất theo một mẫu Excel chuẩn (invoice-excel.js)
+   const list=ocr.list.length?ocr.list:ocr.res?.hoaDon?[{name:'anh',r:aiToR(ocr.res.hoaDon)}]:[];
+   if(!list.length){const r=ocr.res;saveFile('ket_qua_doc_anh.xlsx',xlsxBytes([{name:'Du lieu',aoa:[r.bang.cot||[],...(r.bang.dong||[])]}]));return;}
+   if(!window.ExcelJS){toast('Không tải được thư viện Excel, kiểm tra mạng rồi thử lại');return;}
+   const r=list[0].r,tail=(r.ten||'').trim().split(/\s+/).pop()||'';
+   const nm=list.length>1?`hoa_don_${list.length}_file.xlsx`:`HD_${r.so||r.kyhieu||'hoa_don'}${tail?'_'+tail.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').replace(/[^\w-]/g,''):''}.xlsx`;
+   saveFile(nm,await exportInvoicesXlsx(list));},
  ocrAdd(){if(ocr.list.length>1){if(!quotaOk(ocr.list.length))return;let n=0,dup=0;
      for(const {r} of ocr.list){const d=invFromAi(pdfToOcrRes(r).hoaDon,'PDF');const inv=mk({...d,source:'PDF',status:'kiemtra',...(r.prov?{prov:r.prov}:{}),loai:d.mst&&d.mst===S.curAcct?'ban':'mua',note:'Đọc từ PDF có chữ – đối chiếu trước khi duyệt'});
        if(inv.mst&&inv.so&&S.invoices.some(x=>keyOf(x)===keyOf(inv))){dup++;continue;}autoMap(inv);S.invoices.unshift(inv);n++;}

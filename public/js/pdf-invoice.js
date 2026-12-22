@@ -11,7 +11,8 @@
   async function pdfTextLines(pdf) {
     const out = [];
     for (let p = 1; p <= pdf.numPages; p++) {
-      const items = (await (await pdf.getPage(p)).getTextContent()).items
+      const page = await pdf.getPage(p);
+      const items = (await page.getTextContent()).items
         .filter(i => i.str && i.str.trim())
         .map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || 8 }))
         .sort((a, b) => b.y - a.y || a.x - b.x);
@@ -29,6 +30,9 @@
         }
         out.push(line);
       }
+      // Ghi chú dán lên PDF (FreeText/Text), ví dụ mã chi phí kế toán ghi thêm
+      for (const an of await page.getAnnotations().catch(() => []))
+        if (/FreeText|Text/.test(an.subtype)) out.push(...String(an.contentsObj?.str || an.contents || '').split(/[\r\n]+/).filter(Boolean));
     }
     return out;
   }
@@ -87,6 +91,15 @@
     const totals = lines.filter(l => /t[ổo]ng (c[ộo]ng )?ti[ềe]n thanh to[áa]n|tr[ịi] gi[áa] thanh to[áa]n|total (amount|of payment)/i.test(l))
       .flatMap(l => (l.match(/\d{1,3}(?:\.\d{3})+/g) || []).map(vn));
     const ht = afterColon(/h[ìi]nh th[ứu]c thanh to[áa]n/i).toUpperCase();
+    // Trị giá thanh toán theo từng thuế suất (các số trước số tổng cuối dòng), theo thứ tự thuế suất tăng dần
+    const payLine = lines.find(l => /tr[ịi] gi[áa] thanh to[áa]n|amount including vat/i.test(l)) || '';
+    const payNums = (payLine.match(/\d{1,3}(?:\.\d{3})+/g) || []).map(vn);
+    const rates = [...new Set([...rows.values()].map(r => r.ts))].sort((a, b) => a - b);
+    const ratePaid = payNums.length === rates.length + 1 ? Object.fromEntries(rates.map((t, i) => [t, payNums[i]])) : {};
+    // Mã chi phí ghi trên PDF, dạng "B0304 : 752.022.000" → gán cho các nhóm dòng liền nhau có tổng trước thuế đúng bằng số đó
+    const codes = [...all.matchAll(/\b([A-Z]\d{3,5})\s*:\s*(\d{1,3}(?:\.\d{3})+)/g)].map(m => ({ code: m[1], amount: vn(m[2]) }));
+    const sorted = [...rows.values()].sort((a, b) => a.stt - b.stt);
+    if (codes.length && codes.length <= 6) assignCodes(sorted, codes);
     return {
       khms: /^\d/.test(kh) ? kh[0] : '1', kyhieu: /^\d/.test(kh) ? kh.slice(1) : kh,
       so: pick(/S[ốo]\s*(?:\([^)\n]*\))?\s*:\s*0*(\d{1,8})/i),
@@ -100,8 +113,30 @@
       httt: ht.includes('CK') || ht.includes('CHUYỂN') ? 'CK' : ht ? 'TM' : 'CK',
       lines: [...rows.values()].sort((a, b) => a.stt - b.stt),
       printedTotal: totals.length ? Math.max(...totals) : 0,
+      ndchi: afterColon(/đ[ịi]a ch[ỉi]/i, 0),
+      nmNguoi: afterColon(/h[ọo] (v[àa] )?t[êe]n ng[ưu][ờo]i mua/i),
+      httRaw: afterColon(/h[ìi]nh th[ứu]c thanh to[áa]n/i),
+      website: pick(/website:\s*(\S+)/i), maTraCuu: pick(/M[ãa] tra c[ứu]u[^:\n]*:\s*([0-9A-Za-z]+)/i),
+      bangChu: pick(/B[ằa]ng ch[ữu][^:\n]*:\s*([^\n]+?)\s*$/im),
+      ratePaid, codes,
       prov: pick(/Kh[ởo]i t[ạa]o t[ừu]\s+(?:Ph[ầa]n m[ềe]m\s+)?([^\n(]+?)\s+(?:-\s|\(|$)/im),
     };
+  }
+
+  /* Chia dãy dòng hàng thành các đoạn liền nhau khớp tổng của từng mã (thử mọi thứ tự mã); không khớp thì để trống */
+  function assignCodes(lines, codes) {
+    const perms = a => a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(p => [x, ...p]));
+    for (const order of perms(codes)) {
+      let i = 0; const cut = [];
+      for (const c of order) {
+        let s = 0; const st = i;
+        while (i < lines.length && s < c.amount) s += lines[i++].tt;
+        if (s !== c.amount) break;
+        cut.push([st, i, c.code]);
+      }
+      if (cut.length === order.length && i === lines.length) { cut.forEach(([a, b, c]) => { for (let k = a; k < b; k++) lines[k].code = c; }); return true; }
+    }
+    return false;
   }
 
   g.pdfTextLines = pdfTextLines;

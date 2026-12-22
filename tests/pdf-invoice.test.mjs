@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import '../public/js/pdf-invoice.js';
+import { createRequire } from 'node:module';
+globalThis.ExcelJS = createRequire(import.meta.url)('exceljs');
+await import('../public/js/invoice-excel.js');
 const m = await import('pdfjs-dist/legacy/build/pdf.js'); const pdfjs = m.default || m;
 
 test('Tách dòng hàng: tên xuống dòng, đơn vị, thuế suất', () => {
@@ -38,4 +41,21 @@ test('Hóa đơn PDF thật (nếu có INVOICE_PDF)', { skip: !file || !existsSy
   assert.ok(r.lines.length > 0);
   assert.equal(sum, r.printedTotal);
   assert.ok(r.lines.every(l => l.ok && l.ten && l.dvt), 'mọi dòng có tên, ĐVT và SL × đơn giá = thành tiền');
+});
+
+test('Xuất Excel theo mẫu: bố cục, công thức, mã chi phí', async () => {
+  const r = parseInvoiceLines([
+    'Ký hiệu (Serial): 1C26TAA', 'Số (No): 5', 'Ngày 05 tháng 11 năm 2026', 'Đơn vị bán hàng (Seller): CÔNG TY A', 'Mã số thuế (Tax Code): 0312345678',
+    ' 1    Ống đồng     Mét      50     100.000     5.000.000    10%     500.000     5.500.000',
+    ' 2    Cút đồng     Cái      10      20.000       200.000     8%      16.000       216.000',
+    'Trị giá thanh toán (Amount including VAT)      216.000      5.500.000      5.716.000',
+    'B0304 : 5.000.000', 'B0501 : 200.000',
+  ]);
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await exportInvoicesXlsx([{ name: 'a.pdf', r }]));
+  const ws = wb.getWorksheet('Hoa don');
+  assert.equal(ws.getCell('A16').value, 'STT'); assert.equal(ws.getCell('J16').value, 'Mã chi phí');
+  assert.equal(ws.getCell('F17').value.formula, 'D17*E17'); assert.equal(ws.getCell('J17').value, 'B0304'); assert.equal(ws.getCell('J18').value, 'B0501');
+  assert.equal(ws.getCell('B19').value, 'Cộng'); assert.equal(ws.getCell('B21').value, 'TỔNG HỢP THEO THUẾ SUẤT');
+  assert.equal(ws.getCell('F23').value, 216000); assert.equal(ws.getCell('F24').value, 5500000); assert.equal(ws.getCell('G23').value.formula, 'E23-F23');
+  assert.equal(ws.getCell('B28').value, 'TỔNG HỢP THEO MÃ CHI PHÍ'); assert.equal(ws.getCell('D30').value, 5000000);
 });
